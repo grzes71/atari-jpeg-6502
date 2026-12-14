@@ -1,0 +1,33 @@
+image              raw           rle/rows      rle/columns        lzss/rows     lzss/columns    lz-gamma/rows lz-gamma/columns     deflate/rows  deflate/columns
+title             7680         2903 ( 38%)       1787 ( 23%)       2194 ( 29%)       2013 ( 26%)       1771 ( 23%)       1358 ( 18%)       1452 ( 19%)       1239 ( 16%)
+funky-bw          8000         8072 (101%)       7410 ( 93%)       7763 ( 97%)       7172 ( 90%)       7406 ( 93%)       6863 ( 86%)       6646 ( 83%)       6332 ( 79%)
+cover-e           7680         3618 ( 47%)       2088 ( 27%)       2277 ( 30%)       2040 ( 27%)       1914 ( 25%)       1600 ( 21%)       1680 ( 22%)       1439 ( 19%)
+witcher3-e        7680         4951 ( 64%)       3593 ( 47%)       3682 ( 48%)       3186 ( 41%)       3356 ( 44%)       2826 ( 37%)       2923 ( 38%)       2497 ( 33%)
+
+Tile dictionary (1 byte x 8 rows) + tile map, each part packed separately:
+title             7680  unique tiles  278/960       tiles+rle  2554    tiles+lzss  2393tiles+lz-gamma  2022 tiles+deflate  1764
+funky-bw          8000  unique tiles  956/1000      tiles+rle  9538    tiles+lzss  9469tiles+lz-gamma  8944 tiles+deflate  7901
+cover-e           7680  unique tiles  347/960       tiles+rle  3222    tiles+lzss  2674tiles+lz-gamma  2411 tiles+deflate  2134
+witcher3-e        7680  unique tiles  534/960       tiles+rle  5043    tiles+lzss  4370tiles+lz-gamma  3984 tiles+deflate  3441
+
+Pixel context models (row order; 4 colors: 3 neighbours, 2 colors: 10 neighbours):
+title            prediction+runs   1152   adaptive arithmetic    886
+funky-bw         prediction+runs   6161   adaptive arithmetic   5554
+cover-e          prediction+runs   1367   adaptive arithmetic   1032
+witcher3-e       prediction+runs   2398   adaptive arithmetic   1826
+
+Totals over all images (smaller is better):
+  ctx-adaptive-arith     9298
+  ctx-prediction+runs   11078
+  deflate/columns       11507
+  lz-gamma/columns      12647
+  deflate/rows          12701
+  lzss/columns          14411
+  lz-gamma/rows         14447
+  rle/columns           14878
+  tiles+deflate         15240
+  lzss/rows             15916
+  tiles+lz-gamma        17361
+  tiles+lzss            18906
+  rle/rows              19544
+  tiles+rle             20357
