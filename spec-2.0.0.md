@@ -1,9 +1,10 @@
-# J6P — lossy picture codec for 6502 (spec 2.0.0, draft)
+# J6P — lossy picture codec for 6502 (spec 2.0.0)
 
-Status: **draft from plan step 1**. It replaces the DCT-based J650 format.
-The back end below (context prediction + gamma runs) is the recommended
-option from the benchmark in `benchmarks/backends-2026-12-14.txt`; it is
-not final until the back end choice is confirmed.
+It replaces the DCT-based J650 format. The back end (context prediction +
+gamma runs) was chosen from the benchmark in
+`benchmarks/backends-2026-12-14.txt`. Reference implementation:
+`src/j6p.py` (encoder and a decoder that mirrors the 6502 one), CLI
+`j6p` (`src/j6p_cli.py`).
 
 ## 1. Goals and limits
 
@@ -91,32 +92,49 @@ loop:
 run (320 × 200 = 64000 hits, coded as 64001) fits in 16 bits.
 
 The last run may end exactly at the last pixel; the decoder stops as soon as
-`remaining` reaches 0 and ignores padding bits.
+`remaining` reaches 0 and ignores padding bits. When the last pixel is a
+miss, no gamma code follows it.
 
 ## 5. Quality knob (encoder only)
 
-The encoder first builds the ranking table from the source picture, then
-greedily flips pixels to their predicted color where
+The lossy front end in `j6p.lossy_simplify` runs two stages before the
+ranking table is built:
 
-    bits_saved(pixel) > lambda(q) * visual_cost(pixel)
+1. **Majority filter** (from q = 35). A pixel whose 3×3 window holds at most
+   `t` pixels of its own color (itself included) is replaced by the window's
+   majority color. `t` = 1 for q 35-64 (isolated pixels only), 2 for q 65-89,
+   3 for q 90-100.
+2. **Bit-driven flips** (from q = 2). Up to 4 passes; each pass rebuilds the
+   ranking table and visits every mispredicted pixel. Flipping it to its
+   predicted color is kept when
 
-`lambda(1) = infinity` (no flips, lossless). `lambda` falls as `q` rises.
-`visual_cost` is higher for pixels that belong to straight edges or small
-details than for isolated noise and dither pixels. Each flip changes the
-contexts of the right and lower neighbours, so the encoder re-checks those.
-The exact curve for `lambda(q)` and `visual_cost` is tuned in plan step 2
-against the sample images and reported as size vs. changed-pixel count.
+       misses_removed * bits_per_miss > lambda(q) * visual_cost
 
-## 6. Expected size (lossless, q = 1)
+   where `misses_removed` counts the pixel and every neighbour whose context
+   reads it, `bits_per_miss` is the current stream size divided by the miss
+   count, and `visual_cost` = 1 + the number of 8-neighbours that share the
+   pixel's color (isolated pixels are cheap to change, edges are not).
+   `lambda(q) = 12 * (0.4 / 12) ^ ((q - 2) / 98)`, so 12 at q = 2 down to 0.4
+   at q = 100. `lambda(1)` is infinite: q = 1 changes nothing.
 
-From the benchmark (bytes, raw screen = 7680 for 160×192, 8000 for 320×200):
+The final table is built from the simplified picture, so any table the
+encoder writes decodes correctly. On the samples, size falls monotonically
+with q; q 90-100 currently give the same result.
 
-| Image | Raw | J6P (q = 1) | Deflate (columns) |
-|-------|----:|------------:|------------------:|
-| title | 7680 | 1152 | 1239 |
-| funky-bw | 8000 | 6161 | 6332 |
-| cover-e | 7680 | 1367 | 1439 |
-| witcher3-e | 7680 | 2398 | 2497 |
+## 6. Measured size
+
+Bytes for the whole file (header + table + bitstream), and pixels changed.
+Raw screen: 7680 bytes for 160×192, 8000 for 320×200.
+
+| Image | q = 1 | q = 25 | q = 50 | q = 75 | q = 100 |
+|-------|------:|-------:|-------:|-------:|--------:|
+| title (E) | 1168 / 0 | 1132 / 47 | 1041 / 164 | 999 / 324 | 951 / 625 |
+| funky-bw (F) | 6177 / 0 | 6021 / 318 | 5078 / 2324 | 3784 / 5721 | 3165 / 8205 |
+| cover-e (E) | 1383 / 0 | 1151 / 203 | 1017 / 401 | 866 / 790 | 711 / 1312 |
+| witcher3-e (E) | 2414 / 0 | 2285 / 126 | 1848 / 773 | 1588 / 1527 | 1377 / 2170 |
+
+For comparison, lossless deflate on screen bytes in column order: 1239,
+6332, 1439 and 2497 bytes.
 
 ## 7. Decoder budget
 
