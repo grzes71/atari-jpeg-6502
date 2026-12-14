@@ -1,199 +1,107 @@
-# JPEG-6502
+# JPEG-6502 → J6P
 
-Eksperymentalny prototyp kompresora i dekodera obrazu zorientowanego na MOS 6502, z własnym formatem archiwum J650 oraz szkicem dekodera w stylu MADS/6502.
+Stratny kodek obrazu dla Atari 8-bit: kompresor w Pythonie, dekompresor na
+MOS 6502 (MADS). Obsługuje tryby ANTIC **D**, **E** (4 kolory, do 160×192;
+D ma 96 linii) i **F** (2 kolory, do 320×200).
 
-## Co jest już gotowe
+Format i algorytm opisuje [spec-2.0.0.md](spec-2.0.0.md). W skrócie: każdy
+piksel jest przewidywany z sąsiadów (tablica rankingów w pliku), a strumień
+bitów zawiera tylko długości serii trafionych przewidywań (kody Eliasa-gamma)
+i kolor przy pomyłce. Parametr jakości 1..100 działa tylko w kompresorze:
+**1 = bezstratnie**, wyższe wartości pozwalają zmienić więcej pikseli w
+zamian za mniejszy plik. Dekoder 6502 jest zawsze ten sam.
 
-- format archiwum J650 z nagłówkiem i blokowym payloadem,
-- kompresja oparta o DCT, kwantyzację, ZigZag i RLE na blokach 8×8,
-- **v1.0.0 — AI-Assisted Encoder**: heurystyczny selektor współczynników (zigzag / magnitude / hybrid), adaptacyjna liczba zachowywanych współczynników, trzy tablice kwantyzacji zoptymalizowane dla grafiki Atari (aggressive / balanced / fine), eksperymentalny format zapisu (indeks, wartość),
-- generator szkicu dekodera 6502 w formie pliku assembly,
-- eksport podglądu `.xex` dla Atari 8-bit,
-- eksport podglądu PNG z dekompresją i odwzorowaniem kolorów do stylu Atari,
-- metryki jakości PSNR i SSIM,
-- harness eksperymentów porównujący strategie kompresji,
-- interfejs CLI do całego pipeline’u,
-- obsługa trybów ANTIC D, E i F,
-- pakiet Python z layoutem `src/` i entry pointem konsolowym `switch`.
+## Wyniki na przykładowych obrazach
 
-## Ograniczenia projektu
+Rozmiar pliku `.j6p` w bajtach (surowy ekran: 7680 B dla 160×192, 8000 B dla 320×200):
 
-- dekoder 6502 jest nadal szkicem prototypowym, a nie pełnoprawnym, zoptymalizowanym implementacją hardware’ową,
-- obecny model kompresji jest stratny i oparty na zachowaniu wybranych współczynników w bloku 8×8,
-- pamięć dekodera jest nadal ograniczona do prostego, eksperymentalnego modelu.
+| Obraz | q=1 | q=50 | q=100 |
+|-------|----:|-----:|------:|
+| title (E) | 1168 | 1041 | 951 |
+| funky-bw (F) | 6177 | 5078 | 3165 |
+| cover-e (E) | 1383 | 1017 | 711 |
+| witcher3-e (E) | 2414 | 1848 | 1377 |
 
-## Szybki start
+Dekoder 6502: 844 bajty. Czas dekodowania (PAL, ekran wyłączony):
+ok. 1,8 s dla 160×192, do 4,7 s dla funky-bw, 5,3 s w najgorszym przypadku
+(losowy szum 320×200).
 
-### 1. Instalacja
-
-Z repozytorium uruchom:
-
-```bash
-python -m pip install -e .
-```
-
-Dzięki temu projekt jest dostępny jako moduł Pythona oraz jako skrypt konsolowy `switch`.
-
-### 2. Przez CLI — pipeline klasyczny
+## Instalacja
 
 ```bash
-python -m switch sample.bin \
-  --width 160 \
-  --height 192 \
-  --output-bin output.j650 \
-  --output-asm decoder.asm \
-  --output-xex preview.xex \
-  --export-png preview.png \
-  --antic-mode E \
-  --palette 0x00,0x02,0x08,0x0E \
-  --keep-coeffs 10 \
-  --scale 2
+python -m pip install -e ".[dev]"
 ```
 
-### 3. Przez CLI — AI-Assisted Encoder (v1.0.0)
+Do budowania `.xex` i testów 6502 potrzebny jest
+[MADS](https://github.com/tebe6502/Mad-Assembler) — w `PATH` albo wskazany
+zmienną `MADS` (np. `set MADS=C:\Apps\Mad-Assembler-2.1.6\bin\windows_x86_64\mads.exe`).
+
+## Użycie
 
 ```bash
-# Tryb pixel (domyślny, zgodny z dekoderem 6502)
-python -m switch sample.bin \
-  --width 160 \
-  --height 192 \
-  --ai \
-  --strategy hybrid \
-  --quant-table balanced \
-  --mode pixel \
-  --output-bin output_ai.j650 \
-  --output-asm decoder.asm
+# 1. Dowolny obraz RGB -> indeksowany PNG dla trybu E (albo --mode D / F)
+j6p prepare photo.png picture.png --mode E
 
-# Tryb coefficients (współczynniki DCT, tylko dekoder Python)
-python -m switch sample.bin \
-  --width 160 \
-  --height 192 \
-  --ai \
-  --mode coefficients \
-  --strategy zigzag \
-  --keep-coeffs 8
+# 2. Kompresja z jakością 1..100 (+ podgląd po dekompresji)
+j6p encode picture.png picture.j6p -q 50 --preview preview.png
+
+# 3. Przeglądarka dla Atari (wymaga MADS)
+j6p xex picture.j6p view.xex
+
+# Inne
+j6p decode picture.j6p out.png
+j6p info picture.j6p
 ```
 
-Dostępne strategie (`--strategy`):
-- `zigzag` — klasyczny porządek ZigZag,
-- `magnitude` — współczynniki o największej amplitudzie,
-- `hybrid` — adaptacyjna liczba współczynników z wagami pozycyjnymi.
+Wejście `encode` to indeksowany PNG: maks. 4 kolory dla D/E, 2 kolory dla F,
+szerokość podzielna przez 4 (D/E) lub 8 (F). Kolory Atari są brane z bloku
+`atari_colors` zapisanego przez `prepare`, a jeśli go brak — z palety PNG
+(najbliższy kolor Atari).
 
-Dostępne tablice kwantyzacji (`--quant-table`):
-- `aggressive` — agresywna, najwyższa kompresja,
-- `balanced` (domyślna) — zbalansowana,
-- `fine` — wyższa jakość,
-- `lossless` — brak kwantyzacji (identity), maksymalna jakość.
+## Dekoder w programie na Atari
 
-Tryb wyjścia (`--mode`):
-- `pixel` (domyślny) — rekonstruuje piksele z wybranych współczynników DCT i zapisuje w formacie packed 16-bajtowym, w pełni zgodnym z dekoderem 6502,
-- `coefficients` — zapisuje rzadkie współczynniki DCT jako pary (indeks, wartość); wymaga dekodera z obsługą dekwantyzacji i IDCT.
-
-Przykładowo:
-- `--antic-mode E` oznacza 160×192 obrazu w 2 bpp / 4 kolory,
-- `--palette` przyjmuje 4 wartości dla kolorów pikseli `0..3` (opcjonalnie można podać 5. wartość jako kolor tła),
-- `--keep-coeffs` kontroluje poziom kompresji: niższa wartość = mniejszy plik, ale gorsza jakość,
-- `--export-png` tworzy podgląd obrazu w formacie PNG,
-- `--scale` zwiększa rozdzielczość PNG przez skalowanie najbliższego sąsiada.
-
-### 4. Przez Python API — pipeline klasyczny
-
-```python
-from pipeline import run_full_pipeline
-
-run_full_pipeline(
-    input_path="sample.bin",
-    width=160,
-    height=192,
-    output_bin="output.j650",
-    output_asm="decoder.asm",
-    output_xex="preview.xex",
-    antic_mode="E",
-    palette=(0x00, 0x02, 0x08, 0x0E),
-    keep_coeffs=10,
-    export_png="preview.png",
-    scale=2,
-)
+```asm
+            org $2000
+            icl 'j6p_decode.asm'
+            ...
+            lda #<plik  ; adres pliku .j6p
+            sta J6P_HDR
+            lda #>plik
+            sta J6P_HDR+1
+            lda #<ekran ; pamięć ekranu
+            sta J6P_DST
+            lda #>ekran
+            sta J6P_DST+1
+            lda #40     ; bajtów na linię ekranu
+            sta J6P_STRIDE
+            jsr j6p_decode      ; C=0 ok, C=1 to nie jest plik J6P
 ```
 
-### 5. Przez Python API — AI-Assisted Encoder
+Używana pamięć (do zmiany w equates na początku pliku): strona zerowa
+$80-$A3, bufory $3000-$33FF, tablice $3400-$34FF i $3800-$3BFF.
+Przykład pełnego programu: [asm/j6p_view.asm](asm/j6p_view.asm).
 
-```python
-from pipeline import run_ai_pipeline, run_experiment
-from ai_selector import SelectionConfig
+## Struktura
 
-# Pełny pipeline AI
-run_ai_pipeline(
-    input_path="sample.bin",
-    width=160,
-    height=192,
-    output_bin="output_ai.j650",
-    strategy="hybrid",
-    quant_table="balanced",
-    selector_config=SelectionConfig(min_keep=4, max_keep=64),
-)
-
-# Pojedynczy eksperyment z metrykami
-result = run_experiment(
-    "sample.bin",
-    width=160,
-    height=192,
-    keep_coeffs=8,
-    strategy="zigzag",
-    quant_table="balanced",
-)
-print(result["psnr"], result["ssim"], result["file_size_bytes"])
-```
-
-## Wygenerowane pliki
-
-Pipeline może wygenerować:
-
-- `output.j650` – archiwum z danymi obrazu i nagłówkiem formatu J650,
-- `decoder.asm` – szkic dekodera w stylu MADS/6502,
-- `preview.xex` – prosty plik preview dla Atari 8-bit,
-- `preview.png` – podgląd obrazu po dekompresji i odwzorowaniu kolorów.
-
-## Kompresja i jakość
-
-Obecna implementacja jest stratna. W każdym 8×8 bloku zachowuje się tylko wybrane współczynniki po transformacie, więc im mniej współczynników zostanie zachowanych, tym większa kompresja i większa utrata jakości.
-
-Dopuszczalny zakres `--keep-coeffs` to `1..64`:
-- `1` – wysoka kompresja, wyraźnie niższa jakość,
-- `10` – domyślny balans między jakością a rozmiarem,
-- `64` – praktycznie brak redukcji współczynników, najwyższa jakość, największy rozmiar pliku.
-
-W praktyce wartości z zakresu `3..20` dają najbardziej sensowne przejścia między jakością a kompresją.
-
-## Eksperymenty
-
-Porównanie wszystkich strategii i tablic kwantyzacji w trybie pixel (6502-compatible):
-
-```bash
-python -m experiments.runner samples/witcher3.bin --width 160 --height 192 --output-json results.json
-```
-
-Przykładowe wyniki (witcher3.bin, 160×192, ANTIC E, tryb pixel):
-
-```
-Label                    PSNR     SSIM  Size(B)  Time(s)
------------------------------------------------------------------
-zigzag-k1               11.83   0.4412     1682    1.446
-zigzag-k2               12.31   0.4873     4026    1.484
-zigzag-k4               13.06   0.5346     4697    1.463
-zigzag-k8               14.25   0.5892     5707    1.485
-zigzag-k16              15.49   0.6408     5860    1.528
-zigzag-k64                 inf   1.000     5841    1.510
-```
-
-Wynikiem jest tabela z PSNR, SSIM, rozmiarem pliku i czasem kompresji.
+| Ścieżka | Zawartość |
+|---------|-----------|
+| `src/j6p.py` | koder, dekoder referencyjny, część stratna |
+| `src/j6p_cli.py` | polecenie `j6p` |
+| `src/prepare_image.py` | konwersja RGB → indeksowany PNG (paleta Atari) |
+| `src/j6p_6502.py` | budowanie przez MADS i uruchamianie w emulatorze py65 |
+| `asm/j6p_decode.asm` | dekoder 6502 |
+| `asm/j6p_view.asm` | przeglądarka `.xex` |
+| `src/experiments/bench_backends.py` | porównanie metod bezstratnych ([wyniki](benchmarks/backends-2026-12-14.txt)) |
+| `samples/` | obrazy testowe |
 
 ## Testy
 
 ```bash
-python -m pytest -q
+python -m pytest
 ```
 
-## Notatka o kolorach
+Testy 6502 (`tests/test_j6p_6502.py`) porównują wynik dekodera 6502 bajt po
+bajcie z dekoderem w Pythonie i sprawdzają limit 6 s; bez MADS są pomijane.
 
-W trybie ANTIC E (2 bpp / 4 kolory) `--palette` powinien zawierać 4 wartości odpowiadające kolorom dla wartości pikseli `0..3`. W trybie ANTIC F (1 bpp / 2 kolory) należy podać 2 wartości. Dodatkowa piąta wartość może być użyta jako kolor tła, jeśli taki jest wymagany przez konkretny workflow.
+Wersja 1.x zastępuje wcześniejszy kodek oparty na DCT (format J650), który
+został usunięty.

@@ -5,23 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "atari-jpeg-6502"
 dynamic = ["version"]
-description = "A compact 6502-oriented JPEG-inspired image compressor/decompressor prototype"
+description = "J6P: lossy picture codec for Atari 8-bit ANTIC D/E/F with a 6502 decoder"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "Pillow>=10.0.0",
   "numpy>=1.24",
-  "scikit-image>=0.21",
-  "py65>=0.0.0",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8.0",
+  "py65>=1.1",
 ]
 
 [project.scripts]
-switch = "switch.cli:main"
 j6p = "j6p_cli:main"
 
 [tool.setuptools.dynamic]
@@ -30,40 +28,15 @@ version = {file = "VERSION"}
 [tool.setuptools]
 package-dir = {"" = "src"}
 py-modules = [
-  "adaptive_quantization",
-  "ai_selector",
-  "asm_tools",
-  "basis_generator",
-  "block_to_6502",
-  "block_utils",
-  "build_mads",
-  "cli",
-  "dct",
-  "dc_block",
-  "debug_decoder",
-  "decode_simple",
-  "decoder_model",
-  "encoder",
-  "fileformat",
-  "image_io",
-  "inspect_preview_issue",
-  "mads_generator",
-  "metrics",
-  "pipeline",
   "j6p",
   "j6p_cli",
   "j6p_6502",
-  "png_export",
   "prepare_image",
-  "quantization",
-  "rle",
-  "run_decoder_test",
-  "zigzag",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["switch*", "rgb2a8*"]
+include = ["rgb2a8*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
