@@ -52,6 +52,7 @@ py-modules = [
   "pipeline",
   "j6p",
   "j6p_cli",
+  "j6p_6502",
   "png_export",
   "prepare_image",
   "quantization",

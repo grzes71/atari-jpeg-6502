@@ -3,6 +3,7 @@
   j6p encode picture.png out.j6p --quality 30 [--mode E] [--preview out.png]
   j6p decode in.j6p out.png [--scale 2]
   j6p info in.j6p
+  j6p xex in.j6p view.xex [--mads path]
   j6p prepare photo.png picture.png [--mode E] [--dither]
 """
 from __future__ import annotations
@@ -51,6 +52,17 @@ def _info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _xex(args: argparse.Namespace) -> int:
+    import j6p_6502
+
+    data = args.input.read_bytes()
+    j6p.decode(data)  # validate before assembling
+    xex, _ = j6p_6502.build_viewer(data, args.mads)
+    args.output.write_bytes(xex)
+    print(f"{args.output}: viewer {len(xex)} bytes")
+    return 0
+
+
 def _prepare(args: argparse.Namespace) -> int:
     from PIL import Image
 
@@ -90,6 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
     info.add_argument("input", type=Path)
     info.set_defaults(func=_info)
 
+    xex = sub.add_parser("xex", help=".j6p -> Atari viewer .xex (needs MADS)")
+    xex.add_argument("input", type=Path)
+    xex.add_argument("output", type=Path)
+    xex.add_argument("--mads", help="path to the MADS assembler (default: $MADS or PATH)")
+    xex.set_defaults(func=_xex)
+
     prep = sub.add_parser("prepare", help="RGB picture -> indexed PNG for a mode")
     prep.add_argument("input", type=Path)
     prep.add_argument("output", type=Path)
@@ -103,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (j6p.J6PError, OSError) as exc:
+    except (j6p.J6PError, OSError, RuntimeError) as exc:
         print(f"j6p: {exc}", file=sys.stderr)
         return 1
 

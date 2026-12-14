@@ -77,23 +77,25 @@ Context number = neighbours read as base-`ncolors` digits in the order listed.
 Bits are read MSB first.
 
 ```
-remaining = width * height
-loop:
-    run = gamma() - 1            ; number of hits before the next miss
-    output `run` pixels, each = rank-0 color of its context
-    if all pixels are output: stop
-    4 colors: read 1 bit; 0 -> rank 1, 1 -> read 1 more bit: 0 -> rank 2, 1 -> rank 3
-    2 colors: no bits; the pixel is the non-rank-0 color
-    output that pixel
+run = gamma() - 1                ; hits before the first miss
+for each pixel in row order:
+    if run > 0:
+        pixel = rank-0 color of its context
+        run = run - 1
+    else:                        ; a miss
+        4 colors: read 1 bit; 0 -> rank 1, 1 -> read 1 more bit: 0 -> rank 2, 1 -> rank 3
+        2 colors: no bits; the pixel is the non-rank-0 color
+        run = gamma() - 1        ; hits after this miss (may be 0)
 ```
 
 `gamma()` is Elias gamma: count `k` zero bits up to the first 1, then read
 `k` more bits; the value is `2^k + those bits` (always ≥ 1). The largest
 run (320 × 200 = 64000 hits, coded as 64001) fits in 16 bits.
 
-The last run may end exactly at the last pixel; the decoder stops as soon as
-`remaining` reaches 0 and ignores padding bits. When the last pixel is a
-miss, no gamma code follows it.
+A gamma code follows every miss, also after the last pixel, so the decoder
+never has to count pixels to know whether to read one. The most common
+code after a miss is `1` (run 0), which the 6502 decoder handles inline.
+Padding bits at the end of the stream are ignored.
 
 ## 5. Quality knob (encoder only)
 
@@ -136,9 +138,27 @@ Raw screen: 7680 bytes for 160×192, 8000 for 320×200.
 For comparison, lossless deflate on screen bytes in column order: 1239,
 6332, 1439 and 2497 bytes.
 
-## 7. Decoder budget
+## 7. 6502 decoder
 
-Per pixel: shift neighbours into the context, one table lookup, decrement
-the run counter. Estimated 40-60 cycles per pixel, so about 1.5 s for a
-160×192 picture and about 3 s for 320×200, inside the 6 second limit.
-This is checked against a real decoder in plan step 3.
+`asm/j6p_decode.asm` (MADS, 844 bytes of code and tables) plus
+`asm/j6p_view.asm`, a viewer that decodes with the screen off and then
+builds a display list for D, E or F. `j6p xex picture.j6p view.xex`
+assembles the viewer around a picture.
+
+Memory: zero page $80-$A3, row buffers $3000-$33FF, D/E rank tables
+$3400-$34FF, F rank table $3800-$3BFF (must be a multiple of $400). All are
+equates at the top of the file.
+
+F pixels are kept in the row buffers as 0 or 9, so the same buffer gives
+the U row (bit 3) and the UU row (bit 0) without shifting.
+
+Measured in the py65 emulator (cycles / 1.633 MHz, PAL with ANTIC DMA off),
+checked byte for byte against `j6p.decode`:
+
+| Picture | Time |
+|---------|-----:|
+| title, cover-e, witcher3-e (E, any q) | 1.7-1.8 s |
+| funky-bw (F) q = 1 / q = 75 | 4.7 s / 4.3 s |
+| random noise, worst case: E / F | 2.6 s / 5.3 s |
+
+`tests/test_j6p_6502.py` runs these checks when MADS is available.

@@ -165,22 +165,26 @@ def encode_stream(pixels: np.ndarray, ranking: np.ndarray, ncolors: int, templat
     ctx = contexts(pixels, ncolors, template_id).ravel()
     inverse = np.argsort(ranking, axis=1)  # inverse[ctx, color] = rank
     ranks = inverse[ctx, pixels.ravel()]
+    # gamma(run + 1) of the first run, then for every miss: its color bits
+    # followed by gamma(run + 1) of the run after it (possibly 0).
     out = BitWriter()
     run = 0
+    pending = []  # color bits of the miss that ends the previous run
     for r in ranks.tolist():
         if r == 0:
             run += 1
             continue
+        for b in pending:
+            out.bit(b)
         out.gamma(run + 1)
         run = 0
         if ncolors == 4:
-            if r == 1:
-                out.bit(0)
-            else:
-                out.bit(1)
-                out.bit(r - 2)
-    if run:
-        out.gamma(run + 1)
+            pending = [0] if r == 1 else [1, r - 2]
+        else:
+            pending = []
+    for b in pending:
+        out.bit(b)
+    out.gamma(run + 1)
     return out.getvalue()
 
 
@@ -233,15 +237,13 @@ def decode(data: bytes) -> Picture:
         if run > 0:
             value = ranking[c][0]
             run -= 1
-        elif run == 0:
+        else:
             if ncolors == 4:
                 r = 1 if bits.bit() == 0 else 2 + bits.bit()
             else:
                 r = 1
             value = ranking[c][r]
-            run = bits.gamma() - 1 if i + 1 < total else -1
-        else:
-            raise J6PError("bitstream ended early")
+            run = bits.gamma() - 1
         pad[y + 2][x + 2] = value
     pixels = np.array([row[2 : w + 2] for row in pad[2:]], np.uint8)
     ncol_regs = list(colors[:ncolors])
